@@ -26,7 +26,7 @@ Use a model ID from the list in place of the example above.
 
 ## Requirements
 
-- Magpie with provider plugin support
+- Magpie 0.1.684 or newer for proactive `auth.refresh`; older Magpie versions still get the on-demand recovery in the request and model-loading paths.
 - AWS CLI v2 and a profile allowed to list Bedrock inference profiles and invoke the selected models
 - Your AWS policies decide which models you can invoke
 
