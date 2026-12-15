@@ -80,7 +80,6 @@ test("expired SSO is actionable but unrelated AWS failures do not mark it expire
   }
 })
 
-
 test("expired SSO opens one browser login for concurrent requests", async () => {
   const dir = await mkdtemp(join(tmpdir(), "bedrock-sso-auto-login-"))
   const exe = join(dir, "aws")
@@ -114,7 +113,7 @@ exit 2
     ])
     assert.deepEqual(a, { accessKeyId: "access", secretAccessKey: "secret", sessionToken: "session" })
     assert.deepEqual(b, a)
-    assert.equal((await readFile(calls, "utf8")).trim().split(/\\r?\\n/).length, 1)
+    assert.equal((await readFile(calls, "utf8")).trim().split(/\r?\n/).length, 1)
     assert.equal(await credentialsExpiresAt("auto-login-profile"), Date.parse("2099-01-01T00:00:00Z"))
   } finally {
     forget("auto-login-profile")
