@@ -82,7 +82,7 @@ The profile needs `cloudwatch:ListMetrics` and `cloudwatch:GetMetricData` for th
 ## Sign-in
 
 - Uses credentials resolved by `aws configure export-credentials`, including non-SSO profiles and roles without `bedrock:CallWithBearerToken`.
-- During Magpie login, `aws sso login` runs only if the AWS CLI reports a missing, invalid or expired SSO session. Later you can sign in again in Magpie or run `aws sso login --profile <profile>`.
+- During Magpie login, proactive credential refresh, or a request that discovers an expired SSO session, the plugin runs `aws sso login`. The AWS CLI opens the default browser; after you finish signing in, the plugin obtains fresh role credentials and continues the pending operation. Concurrent requests for the same profile share one browser login. You can still run `aws sso login --profile <profile>` yourself.
 - Magpie saves the profile name, region and account label in `~/.config/magpie/plugin-auth.json` (or `$XDG_CONFIG_HOME/magpie/plugin-auth.json`). The sign-in record contains no AWS keys. The plugin keeps exported credentials in memory and refreshes them from the AWS CLI on demand, starting five minutes before expiry. The AWS CLI manages its own credential files and SSO caches.
 - `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` are honored.
 - If `aws` isn't on Magpie's PATH, set `MAGPIE_BEDROCK_AWS_CLI`. On macOS the plugin also checks Homebrew's usual locations.

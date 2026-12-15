@@ -8,7 +8,7 @@
 //              https://bedrock-runtime.<region>.amazonaws.com/model/<id>/converse[-stream]
 import { createHash, randomUUID } from "node:crypto"
 import { fromConverse, openaiError, streamChat, toConverse } from "./lib/converse.mjs"
-import { callerArn, credentialsFor, forget, listProfiles, profileRegion, SignInExpired, ssoLogin } from "./lib/credentials.mjs"
+import { callerArn, credentialsExpiresAt, credentialsFor, credentialsForInteractive, forget, listProfiles, profileRegion, SignInExpired, ssoLogin } from "./lib/credentials.mjs"
 import { anthropicBase, cachedMetadata, listModels, seedModels, isSupportedGpt } from "./lib/models.mjs"
 import { signRequest } from "./lib/sigv4.mjs"
 import { AWS_REGION, billedDays, budgetOf, callerAccount, monthStart, priceUsage, tokenUsage, usageWindows, weekStart, ymd } from "./lib/spend.mjs"
@@ -92,7 +92,7 @@ async function gptChat(request, body, settings) {
 async function signedFetch(request, body, settings, retried = false) {
   let creds
   try {
-    creds = await credentialsFor(settings.profile)
+    creds = await credentialsForInteractive(settings.profile)
   } catch (error) {
     if (error instanceof SignInExpired) return errorResponse(401, error.message, "expired")
     return errorResponse(502, error.message)
@@ -159,7 +159,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 function spendReader({
   fetchImpl = fetch,
   now = () => new Date(),
-  credentials = credentialsFor,
+  credentials = credentialsForInteractive,
   metadata = cachedMetadata,
   store = spendStore(),
   account = (creds, region) => callerAccount(creds, { region, fetchImpl }),
@@ -402,13 +402,22 @@ async function server(input, pluginOptions) {
       async models(provider, { auth } = {}) {
         if (!auth) return provider?.models ?? {}
         const settings = settingsOf(auth)
-        const creds = await credentialsFor(settings.profile)
+        const creds = await credentialsForInteractive(settings.profile)
         return listModels(creds, settings.region)
       },
     },
 
     auth: {
       provider: ID,
+      // The AWS CLI owns the SSO refresh token. Let magpie renew the
+      // cached role credentials before they expire; if the SSO session itself
+      // has expired, credentialsForInteractive opens the AWS browser flow.
+      refreshLead: 5 * 60 * 1000,
+      async refresh(auth) {
+        const settings = settingsOf(auth)
+        await credentialsForInteractive(settings.profile)
+        return { expires: await credentialsExpiresAt(settings.profile) }
+      },
       // magpie's own hook: what the account has spent on Bedrock.
       async usage(getAuth) {
         let auth
@@ -456,13 +465,7 @@ async function server(input, pluginOptions) {
               instructions: `Uses the AWS CLI's SSO sign-in for profile "${settings.profile}" (${settings.region}). If its session has run out, the AWS sign-in page opens in your browser; approve it there.`,
               async callback() {
                 try {
-                  try {
-                    await credentialsFor(settings.profile)
-                  } catch (error) {
-                    if (!(error instanceof SignInExpired)) throw error
-                    await ssoLogin(settings.profile)
-                    await credentialsFor(settings.profile)
-                  }
+                  await credentialsForInteractive(settings.profile)
                   const arn = await callerArn(settings.profile).catch(() => "")
                   const who = arn.split("/").pop() || settings.profile
                   const account = arn.split(":")[4]
@@ -470,7 +473,7 @@ async function server(input, pluginOptions) {
                     type: "success",
                     access: "",
                     refresh: "",
-                    expires: 0, // no token for auth.refresh; AWS creds stay in-process
+                    expires: await credentialsExpiresAt(settings.profile), // Magpie refreshes before the AWS role credentials expire
                     accountId: account ? `${who} (${account})` : who,
                     profile: settings.profile,
                     region: settings.region,

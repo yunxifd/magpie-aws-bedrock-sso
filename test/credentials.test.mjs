@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { credentialsFor, forget, SignInExpired, listProfiles } from "../lib/credentials.mjs"
+import { credentialsExpiresAt, credentialsFor, credentialsForInteractive, forget, SignInExpired, listProfiles } from "../lib/credentials.mjs"
 
 test("the picker reads profile sections without starting the AWS CLI", async () => {
   const dir = await mkdtemp(join(tmpdir(), "bedrock-profiles-"))
@@ -74,6 +74,80 @@ test("expired SSO is actionable but unrelated AWS failures do not mark it expire
     await assert.rejects(credentialsFor("test-profile"), (e) => !(e instanceof SignInExpired) && /export-credentials failed/.test(e.message))
   } finally {
     forget("test-profile")
+    if (prior === undefined) delete process.env.MAGPIE_BEDROCK_AWS_CLI
+    else process.env.MAGPIE_BEDROCK_AWS_CLI = prior
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+
+test("expired SSO opens one browser login for concurrent requests", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bedrock-sso-auto-login-"))
+  const exe = join(dir, "aws")
+  const ready = join(dir, "ready")
+  const calls = join(dir, "logins")
+  const prior = process.env.MAGPIE_BEDROCK_AWS_CLI
+  try {
+    await writeFile(exe, `#!/bin/sh
+if [ "$1" = "configure" ]; then
+  if [ ! -f '${ready}' ]; then
+    echo 'Error loading SSO Token: Token has expired' >&2
+    exit 1
+  fi
+  printf '%s' '{"Version":1,"AccessKeyId":"access","SecretAccessKey":"secret","SessionToken":"session","Expiration":"2099-01-01T00:00:00Z"}'
+  exit 0
+fi
+if [ "$1" = "sso" ] && [ "$2" = "login" ]; then
+  echo login >> '${calls}'
+  sleep 0.1
+  touch '${ready}'
+  exit 0
+fi
+exit 2
+`)
+    await chmod(exe, 0o700)
+    process.env.MAGPIE_BEDROCK_AWS_CLI = exe
+    forget("auto-login-profile")
+    const [a, b] = await Promise.all([
+      credentialsForInteractive("auto-login-profile"),
+      credentialsForInteractive("auto-login-profile"),
+    ])
+    assert.deepEqual(a, { accessKeyId: "access", secretAccessKey: "secret", sessionToken: "session" })
+    assert.deepEqual(b, a)
+    assert.equal((await readFile(calls, "utf8")).trim().split(/\\r?\\n/).length, 1)
+    assert.equal(await credentialsExpiresAt("auto-login-profile"), Date.parse("2099-01-01T00:00:00Z"))
+  } finally {
+    forget("auto-login-profile")
+    if (prior === undefined) delete process.env.MAGPIE_BEDROCK_AWS_CLI
+    else process.env.MAGPIE_BEDROCK_AWS_CLI = prior
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("interactive credential resolution does not open a browser for unrelated CLI errors", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bedrock-sso-no-login-"))
+  const exe = join(dir, "aws")
+  const calls = join(dir, "calls")
+  const prior = process.env.MAGPIE_BEDROCK_AWS_CLI
+  try {
+    await writeFile(exe, `#!/bin/sh
+if [ "$1" = "configure" ]; then
+  echo 'SSO configuration missing' >&2
+  exit 1
+fi
+if [ "$1" = "sso" ] && [ "$2" = "login" ]; then
+  echo login >> '${calls}'
+  exit 0
+fi
+exit 2
+`)
+    await chmod(exe, 0o700)
+    process.env.MAGPIE_BEDROCK_AWS_CLI = exe
+    forget("no-login-profile")
+    await assert.rejects(credentialsForInteractive("no-login-profile"), (e) => !(e instanceof SignInExpired))
+    await assert.rejects(readFile(calls, "utf8"))
+  } finally {
+    forget("no-login-profile")
     if (prior === undefined) delete process.env.MAGPIE_BEDROCK_AWS_CLI
     else process.env.MAGPIE_BEDROCK_AWS_CLI = prior
     await rm(dir, { recursive: true, force: true })
