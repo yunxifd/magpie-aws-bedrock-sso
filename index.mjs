@@ -8,7 +8,7 @@
 //              https://bedrock-runtime.<region>.amazonaws.com/model/<id>/converse[-stream]
 import { createHash, randomUUID } from "node:crypto"
 import { fromConverse, openaiError, streamChat, toConverse } from "./lib/converse.mjs"
-import { callerArn, credentialsExpiresAt, credentialsFor, credentialsForInteractive, forget, listProfiles, profileRegion, SignInExpired, ssoLogin } from "./lib/credentials.mjs"
+import { callerArn, credentialsExpiresAt, credentialsForInteractive, forget, listProfiles, profileRegion, SignInExpired } from "./lib/credentials.mjs"
 import { anthropicBase, cachedMetadata, listModels, seedModels, isSupportedGpt } from "./lib/models.mjs"
 import { signRequest } from "./lib/sigv4.mjs"
 import { AWS_REGION, billedDays, budgetOf, callerAccount, monthStart, priceUsage, tokenUsage, usageWindows, weekStart, ymd } from "./lib/spend.mjs"
