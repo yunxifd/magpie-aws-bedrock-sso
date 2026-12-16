@@ -77,6 +77,12 @@ test("sigv4 signs the scope, the session token and the body hash", () => {
   assert.equal(h.has("host"), false)
 })
 
+test("auth exposes Magpie's proactive refresh hook", async () => {
+  const p = await server({})
+  assert.equal(p.auth.refreshLead, 5 * 60 * 1000)
+  assert.equal(typeof p.auth.refresh, "function")
+})
+
 test("authorize is a prompt-only auto flow with no URL for magpie to open", async () => {
   const p = await server({})
   const a = await p.auth.methods[0].authorize({ profile: "work", region: "us-west-2" })
